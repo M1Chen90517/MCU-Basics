@@ -1,0 +1,31 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>按键与 LED · 两个实验</title>
+<style>body{background:#0c1928;color:#e1e9f6;max-width:920px;margin:6vh auto;padding:0 5%;font:17px/1.7 system-ui}small,output{color:#68e6cb}section,svg{background:#14273d;border-radius:16px}section{padding:20px;margin:18px 0}svg,img{width:100%;display:block}button,select{padding:9px 16px;border:0;border-radius:7px;background:#80ead7;color:#123;font:inherit;margin:4px}input{accent-color:#80ead7}output{display:block;font:18px/2 monospace}h1{line-height:1.25}details{margin:1em 0}summary,button{cursor:pointer}</style>
+<small>M1Chen90517　 /　 ELECTRONICS LAB</small><h1>按键与 LED · 两个实验</h1><h2>01　单灯回路</h2>
+<svg viewBox="0 0 640 140" fill="none" stroke="#91acbc" stroke-width="3">
+<path d="M65 60V30H175l10 -10 15 20 15 -20 15 20 15 -10H500V110H340M275 110H65V80M42 60H88M53 80H77"/>
+<path id="arm" d="M275 110L340 82"/><circle id="bulb" cx="500" cy="70" r="21"/>
+<g fill="white" stroke="none" font-size="16"><text x="105" y="74">电池 +</text><text x="262" y="52">300 Ω</text><text x="535" y="75">LED</text><text x="355" y="100">SW1</text></g></svg>
+<button id="sw">闭合开关</button>
+<h2>02　8051 流水灯</h2><section><div id="bank" style="font:clamp(22px,6vw,54px) monospace;letter-spacing:.12em"></div>
+<select><option>左移</option><option>右移</option><option>镜像</option><option>交替</option><option>累积</option></select>
+<button id="pause">暂停</button><button id="step">单步</button><output></output></section>从左到右依次是 P1.7 到 P1.0，低电平点亮。
+<script src="model.js"></script><script>
+const q=s=>document.querySelector(s)
+let closed=false,p=0,run=true
+function toggle(){
+ q('#arm').setAttribute('d','M275 110L340 '+(closed?110:82))
+ q('#bulb').setAttribute('fill',closed?'#ffcb54':'#253345')
+ q('#sw').textContent=closed?'断开开关':'闭合开关'
+}
+q('#sw').onclick=()=>{closed=!closed;toggle()};toggle()
+function paint(){
+ const a=frame(q('select').selectedIndex,p)
+ q('#bank').innerHTML=Array.from({length:8},(_,i)=>'<span style="color:'+(a&(128>>i)?'#ffcb54':'#46607a')+'">●</span>').join('')
+ q('output').textContent='帧 '+(p+1)+' / 8 · P1 = 0x'+(255-a).toString(16).padStart(2,'0').toUpperCase()
+ q('#pause').textContent=run?'暂停':'继续'
+}
+q('select').onchange=()=>{p=0;paint()}
+q('#pause').onclick=()=>{run=!run;paint()}
+function next(){p=(p+1)%8;paint()}
+q('#step').onclick=()=>{run=false;next()}
+paint();setInterval(()=>{if(run)next()},200)</script></html>
