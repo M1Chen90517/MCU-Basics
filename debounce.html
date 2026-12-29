@@ -1,0 +1,84 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>按键消抖 · 采样回放</title>
+<style>
+*{box-sizing:border-box}body{max-width:1080px;margin:22px auto;padding:0 4%;font:16px/1.65 system-ui;color:#e1effb;background:#0c1928}
+h1{font-size:26px;margin:0}a,small{color:#7fead2}h2{font-size:17px}header,nav,section{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between}nav{justify-content:start;margin:16px 0}
+button{font:inherit;padding:7px 12px;border-radius:7px;background:#203957;color:inherit;cursor:pointer;border:1px solid #45607a}
+button:hover{border-color:#81eed5}button[aria-pressed=true],#step{color:#123;background:#7ee7d0}
+button:disabled{opacity:.45}article{padding:16px;background:#14273d;border-radius:15px}
+#grid{display:grid;grid-template-columns:70px repeat(16,minmax(33px,1fr));min-width:656px;gap:3px;text-align:center;align-items:center;font:14px monospace}
+#scroll{overflow:auto;padding:6px 0 12px}#grid button{padding:5px 0;min-height:34px;border-radius:3px}#grid .active{box-shadow:inset 0 0 0 2px #ffbf79}
+#grid .ok{color:#7ee7d0;font-weight:bold}.tag{position:sticky;left:0;background:#14273d;padding:9px 3px}
+section div{flex:1;min-width:125px;border-left:2px solid #49708e;padding-left:14px}strong{display:block;font:bold 22px/1.7 monospace}
+input{width:100%;accent-color:#f7b776}p{font-size:15px}#note{color:#ffcb8a;min-height:50px}footer{font-size:14px;color:#afc3d7}
+</style>
+<header><h1>按键消抖回放</h1><a href="index.html">查看流水灯 ↗</a></header>
+<p>每列代表一次约 10 ms 的采样。按键接地时读到 0。点击下方的 0 或 1 可以改写任意一次采样。</p>
+<nav id="sets"><button>触点抖动</button><button>短按两拍</button><button>多键冲突</button><button>切换模式</button><button>全部松开</button></nav>
+<article>
+<div id="scroll"><div id="grid" aria-label="按键采样矩阵"></div></div>
+<label>当前采样　<span id="time"></span><input type="range" id="pos" min="0" max="15" value="8" step="1"></label>
+<nav><button id="home">第一拍</button><button id="prev">上一步</button><button id="step">下一步 →</button></nav>
+<section>
+<div><small>P3.4 → P3.0</small><strong id="raw"></strong></div>
+<div><small>连续相同</small><strong id="run"></strong></div>
+<div><small>已确认输入</small><strong id="stable"></strong></div>
+<div><small>模式 / P1</small><strong id="led"></strong></div>
+</section><p id="note" role="status"></p>
+</article>
+<h2>为什么第 9 拍才切换？</h2>
+<p>回到「触点抖动」。P3.1 在第 4、5 拍都是 0，但第 6 拍又回到 1。第 7、8、9 拍连续读到 11101，才接受右移模式。试把第 6 拍的 P3.1 改成 0，比较首次切换时间。</p>
+<footer>本页复现 main.c 的采样判断，初始模式为左移。只在新的稳定单键输入出现时重置灯效相位。松开、多键、持续按住都不会重复触发。本页使用模拟样例，没有采集实际波形。</footer>
+<script src="model.js"></script><script src="debounce.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const examples=[
+  [31,29,31,29,29,31,29,29,29,29,31,29,31,31,31,31],
+  [31,31,31,27,27,31,31,31,31,31,31,31,31,31,31,31],
+  [31,31,31,28,28,28,28,29,29,29,29,31,31,31,31,31],
+  [31,23,23,23,23,31,31,31,15,15,15,15,31,31,31,31],
+  Array(16).fill(31)
+];
+const asBits=v=>v.toString(2).padStart(5,'0');
+const messages={waiting:'输入还未稳定，保持原模式。',accept:'检测到新的稳定单键，切换模式并从第一帧开始。',released:'确认松开，保持当前模式。',multiple:'同时按下多个键，保持当前模式。',hold:'输入没有新的变化，不重复触发。'};
+const modes=['左移','右移','镜像','交替','累积'];
+let data,example;
+function draw(){
+  const n=+$('pos').value,rows=simulate(data,frame),row=rows[n];
+  const tracks=[4,3,2,1,0];
+  let html='<span class="tag">拍次</span>'+data.map((_,i)=>'<span>'+(i+1)+'</span>').join('');
+  for(const k of tracks){
+    html+='<span class="tag">P3.'+k+'</span>';
+    data.forEach((v,i)=>{
+      const b=(v>>k)&1;
+      html+='<button data-bit="'+k+'" data-n="'+i+'" aria-label="第'+(i+1)+'拍 P3.'+k+' 电平 '+b+'" aria-pressed="'+!b+'" class="'+(i===n?'active':'')+'">'+b+'</button>';
+    });
+  }
+  html+='<span class="tag">次数</span>'+rows.map(r=>'<span>'+r.repeats+'</span>').join('')+
+    '<span class="tag">触发</span>'+rows.map(r=>'<span class="ok">'+(r.event==='accept'?'✓':'·')+'</span>').join('');
+  $('grid').innerHTML=html;
+  $('time').textContent='第 '+(n+1)+' 拍 · 约 '+row.ms+' ms';
+  $('raw').textContent=asBits(row.keys);$('stable').textContent=asBits(row.stable);
+  $('run').textContent=row.repeats+' / 3';
+  $('led').textContent=modes[row.mode]+' / '+row.p1.toString(16).toUpperCase().padStart(2,'0');
+  $('note').textContent=messages[row.event]+' 本组触发时刻　'+(rows.filter(r=>r.event==='accept').map(r=>r.ms+' ms').join('、')||'无');
+  $('prev').disabled=n===0;$('step').disabled=n===15;
+  document.querySelectorAll('#sets button').forEach((b,i)=>b.setAttribute('aria-pressed',i===example));
+  const view=$('scroll'),active=$('grid').querySelector('.active');
+  const off=active.getBoundingClientRect().left-view.getBoundingClientRect().left;
+  if(off<72||off>view.clientWidth-38)view.scrollLeft+=off-view.clientWidth/2;
+}
+function choose(i){data=examples[i].slice();example=i;$('pos').value=[8,4,5,10,0][i];draw()}
+$('grid').onclick=e=>{
+  const {n,bit}=e.target.dataset;
+  if(n===undefined)return;
+  data[n]^=1<<bit;example=-1;$('pos').value=n;draw();
+  $('grid').querySelector('[data-bit="'+bit+'"][data-n="'+n+'"]').focus({preventScroll:true});
+};
+$('pos').oninput=draw;
+$('home').onclick=()=>{$('pos').value=0;draw()};
+$('prev').onclick=()=>{$('pos').stepDown();draw()};
+$('step').onclick=()=>{$('pos').stepUp();draw()};
+document.querySelectorAll('#sets button').forEach((b,i)=>b.onclick=()=>choose(i));
+choose(0);
+</script></html>
